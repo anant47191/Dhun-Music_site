@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#efe2c6">
+  <title>Melody Stream</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23f2a65a'/%3E%3Cstop offset='.5' stop-color='%23b36ad1'/%3E%3Cstop offset='1' stop-color='%236a8fe0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M5 26V7l11 12L27 7v19' fill='none' stroke='url(%23g)' stroke-width='5' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <!-- ============ ICON RAIL ============ -->
+    <aside class="rail">
+      <a class="logo" href="#/home" title="Melody Stream"><span class="logo-m"></span></a>
+      <nav class="rail-nav">
+        <a href="#/home" data-nav="home"><i data-icon="home"></i><span>Home</span></a>
+        <a href="#/songs" data-nav="library"><i data-icon="library"></i><span>Library</span></a>
+        <a href="#/playlists" data-nav="playlists"><i data-icon="queue"></i><span>Playlists</span></a>
+      </nav>
+      <nav class="rail-nav rail-bottom">
+        <a href="#/settings" data-nav="settings" class="text-only"><span>Settings</span></a>
+        <a href="#/account" data-nav="account"><i data-icon="user"></i><span>Account</span></a>
+      </nav>
+    </aside>
+
+    <!-- ============ SIDEBAR ============ -->
+    <aside class="sidebar">
+      <div class="app-name">Dhun By Anant</div>
+      <nav class="side-nav">
+        <a href="#/songs" data-nav="songs"><i data-icon="music"></i><span>Songs</span></a>
+        <a href="#/albums" data-nav="albums"><i data-icon="album"></i><span>Albums</span></a>
+        <a href="#/artists" data-nav="artists"><i data-icon="mic"></i><span>Artists</span></a>
+        <a href="#/genres" data-nav="genres"><i data-icon="genres"></i><span>Genres</span></a>
+      </nav>
+      <div class="side-head">
+        <span>Playlists</span>
+        <button class="icon-btn sm" id="newPlaylistBtn" title="Create playlist"><i data-icon="plus"></i></button>
+      </div>
+      <div class="lib-list" id="libList"></div>
+    </aside>
+
+    <!-- ============ MAIN ============ -->
+    <main class="main" id="main">
+      <header class="topbar" id="topbar">
+        <div class="history-btns">
+          <button class="icon-btn sm" onclick="history.back()" title="Go back"><i data-icon="chevLeft"></i></button>
+          <button class="icon-btn sm" onclick="history.forward()" title="Go forward"><i data-icon="chevRight"></i></button>
+        </div>
+        <label class="search-box" id="searchBox">
+          <input id="searchInput" type="search" placeholder="Search" autocomplete="off" spellcheck="false">
+          <button class="clear-search" id="clearSearch" title="Clear"><i data-icon="close"></i></button>
+          <i data-icon="search" class="search-ic"></i>
+        </label>
+        <a class="avatar" href="#/account" title="Account" id="avatar"></a>
+        <div class="win-btns">
+          <button id="winMin" title="Compact view"><i data-icon="winMin"></i></button>
+          <button id="winMax" title="Full screen"><i data-icon="winMax"></i></button>
+          <button id="winClose" title="Stop playback"><i data-icon="close"></i></button>
+        </div>
+      </header>
+      <div class="view" id="view"></div>
+    </main>
+
+    <!-- ============ RIGHT PANEL ============ -->
+    <aside class="rightpanel" id="rightPanel">
+      <div class="rp-tabs">
+        <button data-tab="playing">Now playing</button>
+        <button data-tab="queue">Queue</button>
+        <button data-tab="lyrics">Lyrics</button>
+        <button class="icon-btn sm rp-close" id="rpClose" title="Close"><i data-icon="close"></i></button>
+      </div>
+      <div class="rp-body" id="rpBody"></div>
+    </aside>
+
+    <!-- ============ PLAYER BAR ============ -->
+    <footer class="player" id="player">
+      <div class="p-left" id="pLeft">
+        <div class="p-art" id="pArt"></div>
+        <div class="p-meta">
+          <div class="p-title" id="pTitle">Nothing playing</div>
+          <div class="p-artist" id="pArtist">Search a song to start</div>
+        </div>
+        <button class="icon-btn like-btn" id="pLike" title="Save to Liked Songs"><i data-icon="heart"></i></button>
+      </div>
+      <div class="p-center">
+        <div class="wash"></div>
+        <div class="controls">
+          <button class="icon-btn" id="shuffleBtn" title="Shuffle (S)"><i data-icon="shuffle"></i></button>
+          <button class="icon-btn" id="prevBtn" title="Previous"><i data-icon="prev"></i></button>
+          <button class="play-btn" id="playBtn" title="Play (Space)"><i data-icon="play"></i></button>
+          <button class="icon-btn" id="nextBtn" title="Next"><i data-icon="next"></i></button>
+          <button class="icon-btn" id="repeatBtn" title="Repeat (R)"><i data-icon="repeat"></i></button>
+        </div>
+        <div class="seek">
+          <span id="curTime">0:00</span>
+          <input type="range" id="seekBar" class="range" min="0" max="1000" value="0" step="1">
+          <span id="durTime">0:00</span>
+        </div>
+      </div>
+      <div class="p-right">
+        <button class="icon-btn" id="speedBtn" title="Playback speed"><span id="speedLabel" class="speed-label">1x</span></button>
+        <button class="icon-btn" id="eqBtn" title="Equalizer"><i data-icon="eq"></i></button>
+        <button class="icon-btn" id="sleepBtn" title="Sleep timer"><i data-icon="timer"></i><span id="sleepLabel" class="sleep-label"></span></button>
+        <button class="icon-btn" id="npBtn" title="Now playing view"><i data-icon="nowplaying"></i></button>
+        <button class="icon-btn" id="lyricsBtn" title="Lyrics"><i data-icon="lyrics"></i></button>
+        <button class="icon-btn" id="queueBtn" title="Queue"><i data-icon="queueList"></i></button>
+        <button class="icon-btn" id="muteBtn" title="Mute (M)"><i data-icon="volume"></i></button>
+        <input type="range" id="volBar" class="range vol" min="0" max="100" value="80">
+        <button class="icon-btn" id="fullBtn" title="Full screen player"><i data-icon="expand"></i></button>
+      </div>
+      <div class="mini-progress"><div id="miniProgress"></div></div>
+    </footer>
+
+    <!-- ============ MOBILE NAV ============ -->
+    <nav class="mobile-nav">
+      <a href="#/home" data-nav="home"><i data-icon="home"></i><span>Home</span></a>
+      <a href="#/search" data-nav="search"><i data-icon="search"></i><span>Search</span></a>
+      <a href="#/songs" data-nav="library"><i data-icon="library"></i><span>Library</span></a>
+      <a href="#/playlists" data-nav="playlists"><i data-icon="queue"></i><span>Playlists</span></a>
+    </nav>
+  </div>
+
+  <!-- ============ FULL SCREEN PLAYER ============ -->
+  <section class="full" id="full" aria-hidden="true">
+    <div class="full-bg" id="fullBg"></div>
+    <header class="full-head">
+      <button class="icon-btn" id="fullClose" title="Close"><i data-icon="chevDown"></i></button>
+      <div class="full-src"><small>PLAYING FROM</small><div id="fullSrc">Queue</div></div>
+      <button class="icon-btn" id="fullMore" title="More"><i data-icon="more"></i></button>
+    </header>
+    <div class="full-body">
+      <div class="full-art-wrap"><div class="full-art" id="fullArt"></div></div>
+      <div class="full-side">
+        <div class="full-meta">
+          <div>
+            <div class="full-title" id="fullTitle">—</div>
+            <div class="full-artist" id="fullArtist">—</div>
+          </div>
+          <button class="icon-btn like-btn big" id="fullLike"><i data-icon="heart"></i></button>
+        </div>
+        <div class="seek full-seek">
+          <input type="range" id="fullSeek" class="range" min="0" max="1000" value="0">
+          <div class="full-times"><span id="fullCur">0:00</span><span id="fullDur">0:00</span></div>
+        </div>
+        <div class="controls full-controls">
+          <div class="wash"></div>
+          <button class="icon-btn" data-act="shuffle"><i data-icon="shuffle"></i></button>
+          <button class="icon-btn big" data-act="prev"><i data-icon="prev"></i></button>
+          <button class="play-btn big" data-act="play"><i data-icon="play"></i></button>
+          <button class="icon-btn big" data-act="next"><i data-icon="next"></i></button>
+          <button class="icon-btn" data-act="repeat"><i data-icon="repeat"></i></button>
+        </div>
+        <div class="full-extra">
+          <button class="pill-btn" data-act="queue"><i data-icon="queueList"></i><span>Queue</span></button>
+          <button class="pill-btn" data-act="download"><i data-icon="download"></i><span>Download</span></button>
+          <button class="pill-btn" data-act="radio"><i data-icon="radio"></i><span>Radio</span></button>
+        </div>
+        <div class="full-lyrics" id="fullLyrics"></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="ctx" id="ctx"></div>
+  <div class="modal-wrap" id="modalWrap"><div class="modal" id="modal"></div></div>
+  <div class="toasts" id="toasts"></div>
+  <input type="file" id="importFile" accept="application/json" hidden>
+  <audio id="audio" preload="auto"></audio>
+
+  <script src="app.js"></script>
+</body>
+</html>
