@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Dhun By Anant</string>
+    <string name="title_activity_main">Dhun By Anant</string>
+    <string name="package_name">com.anant.dhun</string>
+    <string name="custom_url_scheme">com.anant.dhun</string>
+</resources>

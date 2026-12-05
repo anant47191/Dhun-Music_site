@@ -1,6 +1,10 @@
 'use strict';
+// Android app (Capacitor): the API runs inside the app on 127.0.0.1. Website: same origin.
+const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const API = NATIVE ? 'http://127.0.0.1:47821' : '';
+const Native = NATIVE ? window.Capacitor.Plugins : {};
 /* =====================================================================
-   Tunewave – front-end
+   Dhun By Anant – front-end
    Audio comes from /api/stream/<id> (server pipes the YouTube audio-only
    stream through yt-dlp).  No video, no YouTube player, no ads.
    ===================================================================== */
@@ -140,7 +144,7 @@ function norm(t) {
     artist,
     duration: t.duration || 0,
     ...(t.auto ? { auto: true } : {}),
-    thumb: `/api/thumb/${t.id}`,
+    thumb: `${API}/api/thumb/${t.id}`,
   };
 }
 
@@ -148,7 +152,7 @@ function norm(t) {
 const apiCache = new Map();
 function api(path) {
   if (apiCache.has(path)) return apiCache.get(path);
-  const p = fetch(path).then(async r => {
+  const p = fetch(API + path).then(async r => {
     const j = await r.json().catch(() => ({ error: 'Bad response' }));
     if (!r.ok || j.error) throw new Error(j.error || r.statusText);
     return j;
@@ -193,6 +197,7 @@ function regList(tracks, label, href = null, key = null) {
 function getCol(key) {
   if (key === 'liked') return { tracks: S.liked, label: 'Liked Songs', href: '#/liked', key };
   if (key === 'recent') return { tracks: S.history, label: 'Recently played', href: '#/recent', key };
+  if (key === 'downloads') return { tracks: DL.tracks, label: 'Downloads', href: '#/downloads', key };
   if (key && key.startsWith('pl:')) {
     const p = S.playlists.find(p => p.id === key.slice(3));
     return p && { tracks: p.tracks, label: p.name, href: '#/playlist/' + p.id, key };
@@ -200,7 +205,7 @@ function getCol(key) {
   return LISTS.get(key);
 }
 function findTrack(id) {
-  return REG.get(id) || S.queue.find(t => t.id === id) || S.liked.find(t => t.id === id) ||
+  return REG.get(id) || DL.tracks.find(t => t.id === id) || S.queue.find(t => t.id === id) || S.liked.find(t => t.id === id) ||
     S.history.find(t => t.id === id) || S.playlists.flatMap(p => p.tracks).find(t => t.id === id);
 }
 const current = () => S.queue[S.index];
@@ -208,6 +213,7 @@ const isLiked = id => S.liked.some(t => t.id === id);
 
 // ------------------------------------------------------------- audio core
 const audio = $('#audio');
+if (NATIVE) audio.crossOrigin = 'anonymous';   // lets the equalizer read audio from the in-app server
 let retried = null, pendingSeek = 0, errCount = 0, extending = false, seeking = false;
 
 function setQueue(tracks, i = 0, ctx = null, shuffleIt = false) {
@@ -232,7 +238,7 @@ function loadTrack(autoplay = true, startAt = 0) {
   if (!t) return;
   pendingSeek = startAt;
   S.pos = startAt;
-  audio.src = `/api/stream/${t.id}`;
+  audio.src = `${API}/api/stream/${t.id}`;
   audio.defaultPlaybackRate = audio.playbackRate = S.speed;
   if (autoplay) {
     setLoading(true);
@@ -292,7 +298,7 @@ async function extendRadio(seed) {
 
 function prefetchNext() {
   const n = S.queue[S.index + 1];
-  if (n) fetch(`/api/prepare/${n.id}`).catch(() => {});
+  if (n) fetch(`${API}/api/prepare/${n.id}`).catch(() => {});
   else if (S.autoplay && current()) relatedApi(current().id).catch(() => {});
 }
 
@@ -364,7 +370,58 @@ async function startRadio(t) {
   } catch { toast('Could not start radio', true); }
 }
 
+// ---- offline downloads (Android app): songs are saved inside the app and play without internet
+const DL = { tracks: [], ids: new Set(), busy: new Map(), timer: null };
+async function refreshDownloads() {
+  if (!NATIVE) return;
+  try {
+    const list = await fetch(`${API}/api/saved`).then(r => r.json());
+    const done = list.filter(x => !x.status);
+    DL.tracks = done.map(norm);
+    DL.ids = new Set(done.map(x => x.id));
+    const busy = new Map(list.filter(x => x.status).map(x => [x.id, x]));
+    const failed = [...busy.values()].filter(x => x.status === 'error' && DL.busy.get(x.id)?.status !== 'error');
+    failed.forEach(x => toast(`Download failed: ${findTrack(x.id)?.name || 'song'}`, true));
+    const finished = [...DL.busy.keys()].filter(id => DL.ids.has(id));
+    if (finished.length === 1) toast(`Downloaded "${findTrack(finished[0])?.name || 'song'}" ✓`);
+    else if (finished.length > 1) toast(`${finished.length} songs downloaded ✓`);
+    DL.busy = busy;
+    if (routeName === 'downloads') route(true);
+    clearTimeout(DL.timer);
+    if ([...busy.values()].some(x => x.status !== 'error')) DL.timer = setTimeout(refreshDownloads, 1500);
+  } catch { /* server starting */ }
+}
+async function removeDownload(t) {
+  await fetch(`${API}/api/unsave/${t.id}`).catch(() => {});
+  toast(`Removed download "${t.name}"`);
+  refreshDownloads();
+}
+function vDownloads() {
+  document.documentElement.style.setProperty('--dyn', '29,120,180');
+  const busy = [...DL.busy.values()];
+  const working = busy.filter(x => x.status !== 'error');
+  const sub = `<b>${DL.tracks.length} songs</b> · play without internet` + (working.length ? ` · downloading ${working.length}…` : '');
+  const progress = working.map(x => {
+    const t = findTrack(x.id);
+    return `<div class="set-row"><div>${esc(t?.name || x.id)}<small>${x.status === 'queued' ? 'Waiting…' : `Downloading… ${x.progress || 0}%`}</small></div></div>`;
+  }).join('');
+  setView(hero({ artHtml: `<div class="art recent">${icon('download')}</div>`, kind: 'Offline', title: 'Downloads', sub }) +
+    (progress ? `<div class="panel-box">${progress}</div>` : '') +
+    (DL.tracks.length ? actionsBar('downloads') + trackList(DL.tracks, 'downloads')
+      : emptyState('download', 'No downloads yet', 'Tap ⋮ on any song and choose "Download" to listen offline.')));
+}
+
 function download(t) {
+  if (NATIVE) {
+    t = norm(t);
+    if (DL.ids.has(t.id)) { toast(`"${t.name}" is already downloaded`); return; }
+    REG.set(t.id, t);
+    const q = new URLSearchParams({ title: t.name, artist: t.artist, duration: t.duration });
+    fetch(`${API}/api/save/${t.id}?${q}`).then(r => r.json())
+      .then(() => { toast(`Downloading "${t.name}"…`); DL.busy.set(t.id, { id: t.id, status: 'queued' }); refreshDownloads(); })
+      .catch(() => toast('Download failed', true));
+    return;
+  }
   const a = document.createElement('a');
   a.href = `/api/download/${t.id}`;
   a.download = '';
@@ -560,9 +617,18 @@ function updatePlayState() {
   const playing = !audio.paused;
   $$('#playBtn, .full [data-act="play"]').forEach(b => { if (!b.classList.contains('loading')) setIcon(b, playing ? 'pause' : 'play'); });
   const t = current();
-  document.title = t ? `${playing ? '▶ ' : ''}${t.name} • ${t.artist}` : 'Melody Stream';
+  document.title = t ? `${playing ? '▶ ' : ''}${t.name} • ${t.artist}` : 'Dhun By Anant';
   if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+  nativeMedia();
   markPlaying();
+}
+// Android: media notification + lock screen controls, and keeps music going with the screen off
+function nativeMedia() {
+  if (!NATIVE || !Native.MediaControls) return;
+  const t = current();
+  if (!t) return;
+  Native.MediaControls.update({ id: t.id, title: t.name, artist: t.artist, playing: !audio.paused,
+    position: audio.currentTime || 0, duration: isFinite(audio.duration) ? audio.duration : t.duration }).catch(() => {});
 }
 function updateModes() {
   $$('#shuffleBtn, .full [data-act="shuffle"]').forEach(b => b.classList.toggle('on', S.shuffle));
@@ -609,15 +675,15 @@ function updateNowPlaying() {
   $('#pTitle').title = t.title;
   $('#pArtist').innerHTML = `<a href="#/artist/${encodeURIComponent(t.artist)}">${esc(t.artist)}</a>`;
   likeBtns.forEach(b => { b.dataset.like = t.id; b.dataset.act = 'like'; });
-  $('#fullArt').style.backgroundImage = `url('/api/thumb/${t.id}?s=max'), url('${t.thumb}')`;
+  $('#fullArt').style.backgroundImage = `url('${API}/api/thumb/${t.id}?s=max'), url('${t.thumb}')`;
   $('#fullTitle').textContent = t.name;
   $('#fullArtist').textContent = t.artist;
   $('#fullSrc').textContent = S.context?.label || 'Your queue';
   refreshLikes(); updatePlayState(); updateSeek(); dynColor(t);
   if ('mediaSession' in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: t.name, artist: t.artist, album: t.album || S.context?.label || 'Melody Stream',
-      artwork: [{ src: location.origin + `/api/thumb/${t.id}?s=max`, sizes: '1280x720', type: 'image/jpeg' }],
+      title: t.name, artist: t.artist, album: t.album || S.context?.label || 'Dhun By Anant',
+      artwork: [{ src: (API || location.origin) + `/api/thumb/${t.id}?s=max`, sizes: '1280x720', type: 'image/jpeg' }],
     });
   }
   LYR.id !== t.id && (LYR = { id: null });
@@ -644,7 +710,8 @@ function dynColor(t) {
       document.documentElement.style.setProperty('--dyn', col.join(','));
     } catch { /* ignore */ }
   };
-  img.src = `/api/thumb/${t.id}`;
+  img.crossOrigin = 'anonymous';
+  img.src = `${API}/api/thumb/${t.id}`;
 }
 
 // mark playing rows / cards everywhere
@@ -686,7 +753,7 @@ async function loadLyrics() {
   renderLyricsAll();
   try {
     const q = new URLSearchParams({ title: t.name, artist: t.artist, full: t.title, duration: t.duration });
-    const r = await fetch('/api/lyrics?' + q).then(r => r.json());
+    const r = await fetch(API + '/api/lyrics?' + q).then(r => r.json());
     if (LYR.id !== t.id) return;
     LYR = { id: t.id, lines: r.synced ? parseLRC(r.synced) : null, plain: r.plain || null, src: r.source || '' };
   } catch { LYR = { id: t.id }; }
@@ -981,7 +1048,7 @@ async function vBrowse(name, tok) {
     if (tok !== TOK) return;
     const key = regList(res, name, `#/browse/${encodeURIComponent(name)}`);
     const dur = res.reduce((a, t) => a + t.duration, 0);
-    setView(hero({ artHtml: collageArt(res), kind: 'Mix', title: name, sub: `Melody Stream • <b>${res.length} songs</b>, about ${fmtLong(dur)}` }) +
+    setView(hero({ artHtml: collageArt(res), kind: 'Mix', title: name, sub: `Dhun By Anant • <b>${res.length} songs</b>, about ${fmtLong(dur)}` }) +
       actionsBar(key, `<button class="icon-btn" data-act="save-col" data-col="${key}" title="Save as playlist">${icon('playlistAdd')}</button>`) + trackList(res, key));
   } catch (e) { if (tok === TOK) setView(`<div class="err">Couldn't load: ${esc(e.message)}</div>`); }
 }
@@ -1140,7 +1207,7 @@ function vSettings() {
       <div class="set-row"><div>Search history<small>${S.searches.length} searches</small></div><button class="pill-btn" data-act="clear-searches">${icon('trash')}Clear</button></div>
       <div class="set-row"><div>Reset everything<small>Deletes all playlists, likes and settings</small></div><button class="btn danger" data-act="reset-all">Reset</button></div>
     </div>
-    <div class="panel-box"><h3>About</h3><p style="color:var(--muted);line-height:1.6">Melody Stream plays audio only. Songs are found on YouTube and the server streams just the sound, so there is no video and there are no ads.</p></div>`);
+    <div class="panel-box"><h3>About</h3><p style="color:var(--muted);line-height:1.6">Dhun By Anant plays audio only. Songs are found on YouTube and the server streams just the sound, so there is no video and there are no ads.</p></div>`);
 }
 function vAccount() {
   const songs = allSongs();
@@ -1182,11 +1249,11 @@ function renderAvatar() {
   $('#app').classList.toggle('compact', !!S.compact);
 }
 function exportData() {
-  const data = { app: 'melody-stream', version: 1, exported: new Date().toISOString(),
+  const data = { app: 'dhun-by-anant', version: 1, exported: new Date().toISOString(),
     liked: S.liked, playlists: S.playlists, history: S.history, plays: S.plays, searches: S.searches, profile: S.profile };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
-  a.download = `melody-stream-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `dhun-backup-${new Date().toISOString().slice(0, 10)}.json`;
   document.body.appendChild(a); a.click(); a.remove();
   toast('Backup downloaded');
 }
@@ -1207,10 +1274,10 @@ $('#importFile').addEventListener('change', async e => {
 // ------------------------------------------------------------- router
 let TOK = 0, routeName = 'home', routeArg = '';
 const ROUTES = { home: vHome, search: vSearch, songs: vSongs, albums: vAlbums, album: vAlbum, artists: vArtists, artist: vArtist, genres: vGenres, browse: vBrowse,
-  playlists: vPlaylists, library: vPlaylists, liked: vLiked, recent: vRecent, playlist: vPlaylist, settings: vSettings, account: vAccount };
+  playlists: vPlaylists, library: vPlaylists, liked: vLiked, recent: vRecent, playlist: vPlaylist, settings: vSettings, account: vAccount, downloads: vDownloads };
 const NAVMAP = { home: ['home'], search: ['search'], songs: ['library', 'songs'], albums: ['library', 'albums'], album: ['library', 'albums'],
   artists: ['library', 'artists'], artist: ['library', 'artists'], genres: ['library', 'genres'], browse: ['library', 'genres'],
-  playlists: ['playlists'], library: ['playlists'], playlist: ['playlists'], liked: ['playlists'], recent: ['playlists'], settings: ['settings'], account: ['account'] };
+  playlists: ['playlists'], library: ['playlists'], playlist: ['playlists'], liked: ['playlists'], recent: ['playlists'], settings: ['settings'], account: ['account'], downloads: ['downloads'] };
 function route(keepScroll = false) {
   const parts = location.hash.replace(/^#\/?/, '').split('/');
   const name = ROUTES[parts[0]] ? parts[0] : 'songs';
@@ -1262,7 +1329,7 @@ function openCtx(t, x, y, o = {}) {
     ${o.queueIndex != null && o.queueIndex !== S.index ? `<button data-c="rm-q" class="danger">${icon('close')}Remove from queue</button>` : ''}
     <hr>
     <button data-c="artist">${icon('user')}Go to artist</button>
-    <button data-c="dl">${icon('download')}Download audio</button>`;
+    ${NATIVE && DL.ids.has(t.id) ? `<button data-c="rm-dl" class="danger">${icon('trash')}Remove download</button>` : `<button data-c="dl">${icon('download')}Download${NATIVE ? ' (offline)' : ' audio'}</button>`}`;
   ctx.onclick = e => {
     const b = e.target.closest('button[data-c]'); if (!b) return;
     e.stopPropagation();
@@ -1278,7 +1345,7 @@ function openCtx(t, x, y, o = {}) {
     ({
       queue: () => enqueue(t), next: () => enqueue(t, true), radio: () => startRadio(t), like: () => toggleLike(t),
       new: () => newPlaylistFlow(t), add: () => addToPlaylist(b.dataset.pid, t), 'rm-pl': () => removeFromPlaylist(pid, t.id),
-      'rm-q': () => removeFromQueue(o.queueIndex), artist: () => { closeFull(); location.hash = '#/artist/' + encodeURIComponent(t.artist); }, dl: () => download(t),
+      'rm-q': () => removeFromQueue(o.queueIndex), artist: () => { closeFull(); location.hash = '#/artist/' + encodeURIComponent(t.artist); }, dl: () => download(t), 'rm-dl': () => removeDownload(t),
     })[c]?.();
   };
   ctx.classList.add('open');
@@ -1348,7 +1415,7 @@ audio.addEventListener('error', () => {
   if (t && retried !== t.id) { // retry the same song once before skipping
     retried = t.id;
     const at = audio.currentTime || 0;
-    audio.src = `/api/stream/${t.id}?retry=${Date.now()}`;
+    audio.src = `${API}/api/stream/${t.id}?retry=${Date.now()}`;
     pendingSeek = at; setLoading(true); audio.play().catch(() => {});
     return;
   }
@@ -1357,6 +1424,17 @@ audio.addEventListener('error', () => {
   if (errCount < 4) setTimeout(() => next(true), 900);
 });
 
+if (NATIVE && Native.MediaControls) {
+  Native.MediaControls.addListener('action', d => {
+    if (d.action === 'play') { if (audio.paused) togglePlay(); }
+    else if (d.action === 'pause') { if (!audio.paused) togglePlay(); }
+    else if (d.action === 'next') next();
+    else if (d.action === 'prev') prev();
+    else if (d.action === 'seek' && audio.getAttribute('src')) audio.currentTime = d.position;
+  });
+  audio.addEventListener('seeked', nativeMedia);
+  audio.addEventListener('loadedmetadata', nativeMedia);
+}
 if ('mediaSession' in navigator) {
   const ms = navigator.mediaSession;
   ms.setActionHandler('play', togglePlay);
@@ -1456,9 +1534,9 @@ document.addEventListener('click', e => {
       case 'save-col': { const c = getCol(act.dataset.col); if (c) { const p = createPlaylist(c.label, c.tracks); toast(`Saved as "${p.name}"`); } return; }
       case 'dl-col': {
         const c = getCol(act.dataset.col); if (!c?.tracks.length) return;
-        openModal(`<h3>Download ${c.tracks.length} songs?</h3><p style="color:var(--muted)">Your browser may ask to allow multiple downloads.</p>
+        openModal(`<h3>Download ${c.tracks.length} songs?</h3><p style="color:var(--muted)">${NATIVE ? 'They will be saved in the app (and in Music/Dhun) for offline listening.' : 'Your browser may ask to allow multiple downloads.'}</p>
           <div class="btns"><button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="dlOk">Download</button></div>`, m => {
-          $('#dlOk', m).onclick = () => { closeModal(); c.tracks.forEach((t, i) => setTimeout(() => download(t), i * 1500)); };
+          $('#dlOk', m).onclick = () => { closeModal(); c.tracks.forEach((t, i) => setTimeout(() => download(t), NATIVE ? i * 150 : i * 1500)); };
         });
         return;
       }
@@ -1566,6 +1644,16 @@ document.addEventListener('drop', e => {
 document.addEventListener('dragend', endDrag);
 function endDrag() { drag = null; $$('.dragging, .drop-above, .active-drop').forEach(x => x.classList.remove('dragging', 'drop-above', 'active-drop')); }
 
+// Android back button (called from MainActivity): close whatever is open on
+// top first; returns false when there is nothing to close, so the app then
+// goes to the previous page or, on the first page, to the background.
+window.dhunBack = () => {
+  if (ctx.classList.contains('open')) { closeCtx(); return true; }
+  if ($('#modalWrap').classList.contains('open')) { closeModal(); return true; }
+  if ($('#full').classList.contains('open')) { closeFull(); return true; }
+  return false;
+};
+
 // keyboard shortcuts
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { closeCtx(); closeModal(); closeFull(); return; }
@@ -1600,4 +1688,10 @@ $('#app').classList.toggle('rp-open', S.rpOpen && !isNarrow());
 if (S.rpOpen && S.rpTab !== 'queue') loadLyrics();
 renderRP();
 renderLib();
+if (NATIVE) {
+  document.documentElement.classList.add('native');
+  Native.MediaControls?.askNotificationPermission?.().catch(() => {});
+  refreshDownloads();
+  if (!navigator.onLine && !location.hash.startsWith('#/downloads')) location.hash = '#/downloads';
+}
 route();

@@ -1,0 +1,7 @@
+__pycache__/
+mobile/node_modules/
+mobile/www/
+mobile/Dhun.apk
+mobile/android/app/dhun.keystore
+mobile/android/app/google-services.json
+mobile/android/local.properties

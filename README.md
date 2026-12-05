@@ -7,6 +7,11 @@
 
 Zaroori: Python 3 aur Node.js installed hone chahiye (dono already hain). `start.bat` har baar `yt-dlp` ko update kar deta hai — YouTube kuch badalta hai to update se theek ho jata hai.
 
+## Online link (phone / doosre device se)
+Vercel jaise hosting pe ye app **nahi chalega**: YouTube cloud servers ko block karta hai, aur wahan lamba audio stream chal nahi sakta.
+Iski jagah `start-public.bat` chalao. Server aapke PC pe chalega aur Cloudflare ek free link dega (`https://xxxx.trycloudflare.com`).
+Ye link har baar naya banta hai, aur tabhi tak chalta hai jab tak PC on hai aur dono windows khuli hain.
+
 ## Pipeline (gaana kaise chalta hai)
 ```
 Website (Brave)  ->  server.py (Flask)  ->  yt-dlp  ->  YouTube
